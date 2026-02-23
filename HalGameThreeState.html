@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Game 3 State - Belajar Nusantara</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: "Segoe UI", Tahoma, sans-serif;
+    }
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: #b9e7ff;
+    }
+    #hud {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      z-index: 10;
+      background: rgba(255, 255, 255, 0.9);
+      border-radius: 12px;
+      padding: 10px 14px;
+      min-width: 260px;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+    }
+    #hud h1 {
+      font-size: 16px;
+      margin: 0 0 6px;
+    }
+    #hud p {
+      margin: 4px 0;
+      font-size: 14px;
+    }
+    #overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.45);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 20;
+    }
+    #quizBox {
+      width: min(520px, 92vw);
+      background: #fff;
+      border-radius: 16px;
+      padding: 18px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.22);
+    }
+    #quizBox h2 {
+      margin-top: 0;
+      font-size: 19px;
+    }
+    #quizQuestion {
+      margin: 12px 0;
+      line-height: 1.4;
+    }
+    .optionBtn {
+      width: 100%;
+      text-align: left;
+      margin-top: 8px;
+      border: 1px solid #d1d5db;
+      border-radius: 10px;
+      padding: 10px;
+      background: #f8fafc;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    .optionBtn:hover {
+      background: #eef2ff;
+    }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <h1>Game Belajar Nusantara (3 State)</h1>
+    <p><strong>State:</strong> <span id="stateLabel">1 - Jalan & Bertemu Orang</span></p>
+    <p><strong>Skor:</strong> <span id="scoreLabel">0</span></p>
+    <p id="hintLabel">A/D atau ←/→ untuk geser kiri-kanan.</p>
+  </div>
+
+  <div id="overlay">
+    <div id="quizBox">
+      <h2 id="quizTitle">Pertanyaan</h2>
+      <p id="quizQuestion"></p>
+      <div id="quizOptions"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from "https://unpkg.com/three@0.164.1/build/three.module.js";
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xb9e7ff);
+    scene.fog = new THREE.Fog(0xb9e7ff, 40, 260);
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 500);
+    camera.position.set(0, 6, -12);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    document.body.appendChild(renderer.domElement);
+
+    const ambient = new THREE.AmbientLight(0xffffff, 0.7);
+    scene.add(ambient);
+
+    const sun = new THREE.DirectionalLight(0xffffff, 1.1);
+    sun.position.set(8, 16, -8);
+    sun.castShadow = true;
+    scene.add(sun);
+
+    const road = new THREE.Mesh(
+      new THREE.BoxGeometry(8, 0.2, 260),
+      new THREE.MeshStandardMaterial({ color: 0x8d8d8d })
+    );
+    road.position.set(0, -0.1, 110);
+    road.receiveShadow = true;
+    scene.add(road);
+
+    const player = new THREE.Mesh(
+      new THREE.BoxGeometry(1.2, 1.8, 1.2),
+      new THREE.MeshStandardMaterial({ color: 0xff7043 })
+    );
+    player.castShadow = true;
+    player.position.set(0, 0.9, 0);
+    scene.add(player);
+
+    const water = new THREE.Mesh(
+      new THREE.BoxGeometry(16, 0.1, 52),
+      new THREE.MeshStandardMaterial({ color: 0x2b8be8, transparent: true, opacity: 0.76 })
+    );
+    water.position.set(0, 0, 144);
+    water.visible = false;
+    scene.add(water);
+
+    const npcPositions = [16, 32, 48];
+    const npcMeshes = npcPositions.map((z) => {
+      const npc = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.5, 1.2, 4, 8),
+        new THREE.MeshStandardMaterial({ color: 0x4caf50 })
+      );
+      npc.position.set((Math.random() > 0.5 ? 1 : -1) * 2.2, 1, z);
+      npc.castShadow = true;
+      scene.add(npc);
+      return npc;
+    });
+
+    const bridgeGroup = new THREE.Group();
+    bridgeGroup.position.set(0, 0.25, 85);
+    scene.add(bridgeGroup);
+
+    const bridgeParts = [];
+    for (let i = 0; i < 7; i++) {
+      const plank = new THREE.Mesh(
+        new THREE.BoxGeometry(2.2, 0.22, 2.2),
+        new THREE.MeshStandardMaterial({ color: 0x8b5a2b })
+      );
+      plank.position.set(0, 0, i * 2.6);
+      plank.castShadow = true;
+      plank.receiveShadow = true;
+      plank.visible = i < 2;
+      bridgeGroup.add(plank);
+      bridgeParts.push(plank);
+    }
+
+    const steppingPositions = [128, 136, 144, 152, 160];
+    const steppingMeshes = steppingPositions.map((z, idx) => {
+      const matColor = idx % 2 ? 0xa1887f : 0x9e9e9e;
+      const mesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.2, 1.2, 0.5, 14),
+        new THREE.MeshStandardMaterial({ color: matColor })
+      );
+      mesh.position.set(idx % 2 ? -2.5 : 2.5, 0.25, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.visible = false;
+      scene.add(mesh);
+      return mesh;
+    });
+
+    const quizBank = [
+      {
+        q: "Apa ibu kota Indonesia?",
+        options: ["Bandung", "Jakarta", "Surabaya"],
+        answer: "Jakarta",
+      },
+      {
+        q: "Pulau terbesar di Indonesia adalah...",
+        options: ["Kalimantan", "Jawa", "Bali"],
+        answer: "Kalimantan",
+      },
+      {
+        q: "Berapa hasil 7 + 5?",
+        options: ["12", "10", "14"],
+        answer: "12",
+      },
+      {
+        q: "Tari Kecak berasal dari provinsi...",
+        options: ["Bali", "Papua", "Aceh"],
+        answer: "Bali",
+      },
+      {
+        q: "Warna bendera Indonesia adalah...",
+        options: ["Merah Putih", "Biru Putih", "Merah Kuning"],
+        answer: "Merah Putih",
+      },
+    ];
+
+    const stateLabel = document.getElementById("stateLabel");
+    const scoreLabel = document.getElementById("scoreLabel");
+    const hintLabel = document.getElementById("hintLabel");
+    const overlay = document.getElementById("overlay");
+    const quizTitle = document.getElementById("quizTitle");
+    const quizQuestion = document.getElementById("quizQuestion");
+    const quizOptions = document.getElementById("quizOptions");
+
+    const keys = { left: false, right: false };
+
+    let score = 0;
+    let gameState = 1;
+    let quizActive = false;
+    let bridgeRepaired = false;
+    let bridgeQuizDone = false;
+    let pendingQuizContext = null;
+    let jumpStep = -1;
+    let jumpReady = false;
+    let completed = false;
+
+    const npcTriggered = new Set();
+
+    function setScore(nextScore) {
+      score = Math.max(0, nextScore);
+      scoreLabel.textContent = String(score);
+    }
+
+    function randomQuiz() {
+      return quizBank[Math.floor(Math.random() * quizBank.length)];
+    }
+
+    function openQuiz(context) {
+      quizActive = true;
+      pendingQuizContext = context;
+      const q = randomQuiz();
+      overlay.style.display = "flex";
+      quizTitle.textContent = context.title;
+      quizQuestion.textContent = q.q;
+      quizOptions.innerHTML = "";
+
+      q.options.forEach((opt) => {
+        const btn = document.createElement("button");
+        btn.className = "optionBtn";
+        btn.textContent = opt;
+        btn.addEventListener("click", () => {
+          const correct = opt === q.answer;
+          if (correct) {
+            setScore(score + 10);
+          } else {
+            setScore(score - 5);
+          }
+          context.onAnswer(correct);
+          quizActive = false;
+          pendingQuizContext = null;
+          overlay.style.display = "none";
+        });
+        quizOptions.appendChild(btn);
+      });
+    }
+
+    function updateStateText() {
+      if (gameState === 1) {
+        stateLabel.textContent = "1 - Jalan & Bertemu Orang";
+        hintLabel.textContent = "Dekati orang hijau. Tiap bertemu akan ada quiz acak.";
+      } else if (gameState === 2) {
+        stateLabel.textContent = "2 - Jembatan Rusak";
+        hintLabel.textContent = bridgeRepaired
+          ? "Jembatan sudah diperbaiki. Lanjut jalan ke depan!"
+          : "Jawab quiz untuk menyempurnakan jembatan.";
+      } else {
+        stateLabel.textContent = "3 - Lompat Batu/Kayu di Air";
+        hintLabel.textContent = "Tekan SPASI untuk lompat ke pijakan berikutnya (setiap lompat ada quiz).";
+      }
+    }
+
+    function switchState(nextState) {
+      gameState = nextState;
+      if (nextState >= 3) {
+        water.visible = true;
+        steppingMeshes.forEach((m) => (m.visible = true));
+      }
+      updateStateText();
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.code === "ArrowLeft" || e.code === "KeyA") keys.left = true;
+      if (e.code === "ArrowRight" || e.code === "KeyD") keys.right = true;
+
+      if (e.code === "Space" && gameState === 3 && !quizActive && jumpReady && !completed) {
+        openQuiz({
+          title: "Quiz Lompat Pijakan",
+          onAnswer(correct) {
+            if (!correct) return;
+            jumpStep += 1;
+            if (jumpStep < steppingMeshes.length) {
+              const target = steppingMeshes[jumpStep].position;
+              player.position.set(target.x, 0.9, target.z);
+            }
+            if (jumpStep === steppingMeshes.length - 1) {
+              jumpReady = false;
+              hintLabel.textContent = "Mantap! Semua pijakan berhasil dilewati. Lanjut ke garis akhir.";
+            }
+          },
+        });
+      }
+    });
+
+    document.addEventListener("keyup", (e) => {
+      if (e.code === "ArrowLeft" || e.code === "KeyA") keys.left = false;
+      if (e.code === "ArrowRight" || e.code === "KeyD") keys.right = false;
+    });
+
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.04);
+      const horizontalSpeed = 6;
+      const forwardSpeed = 8;
+
+      if (keys.left) player.position.x -= horizontalSpeed * dt;
+      if (keys.right) player.position.x += horizontalSpeed * dt;
+      player.position.x = THREE.MathUtils.clamp(player.position.x, -3.2, 3.2);
+
+      if (!quizActive && !completed) {
+        if (gameState === 1 || gameState === 2) {
+          if (!(gameState === 2 && !bridgeRepaired && player.position.z > 82)) {
+            player.position.z += forwardSpeed * dt;
+          }
+        } else if (gameState === 3) {
+          if (jumpStep === steppingMeshes.length - 1) {
+            player.position.z += forwardSpeed * dt;
+          }
+        }
+      }
+
+      if (gameState === 1) {
+        npcMeshes.forEach((npc, idx) => {
+          const near = player.position.distanceTo(npc.position) < 1.8;
+          if (near && !npcTriggered.has(idx) && !quizActive) {
+            npcTriggered.add(idx);
+            openQuiz({
+              title: "Quiz Saat Bertemu Orang",
+              onAnswer() {},
+            });
+          }
+        });
+
+        if (player.position.z > 62) {
+          switchState(2);
+        }
+      }
+
+      if (gameState === 2) {
+        if (!bridgeQuizDone && player.position.z > 78 && !quizActive) {
+          bridgeQuizDone = true;
+          openQuiz({
+            title: "Perbaiki Jembatan Kayu",
+            onAnswer(correct) {
+              if (correct) {
+                bridgeRepaired = true;
+                bridgeParts.forEach((part) => (part.visible = true));
+              } else {
+                bridgeQuizDone = false;
+              }
+              updateStateText();
+            },
+          });
+        }
+
+        if (player.position.z > 120) {
+          player.position.z = 123;
+          jumpReady = true;
+          switchState(3);
+        }
+      }
+
+      if (gameState === 3 && player.position.z > 178 && !completed) {
+        completed = true;
+        hintLabel.textContent = `Selesai! Skor akhir kamu: ${score}. Refresh untuk main lagi.`;
+        stateLabel.textContent = "SELESAI";
+      }
+
+      camera.position.lerp(new THREE.Vector3(player.position.x, 6, player.position.z - 12), 0.1);
+      camera.lookAt(player.position.x, 1.2, player.position.z + 10);
+
+      renderer.render(scene, camera);
+    }
+
+    updateStateText();
+    animate();
+
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
